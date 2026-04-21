@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>英文單字賓果遊戲 - 老師學生協作版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .bingo-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 4px;
+        }
+        .bingo-cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 0.8rem;
+            padding: 4px;
+            cursor: pointer;
+            transition: all 0.2s;
+            user-select: none;
+            word-break: break-all;
+            line-height: 1.1;
+        }
+        .cell-marked { background-color: #1f2937 !important; color: #ffffff !important; }
+        .cell-winning { border: 3px solid #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.5); }
+        
+        /* 避免手機點擊縮放 */
+        touch-action: manipulation;
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8 flex flex-col items-center">
+
+    <div id="app" class="w-full max-w-2xl bg-white rounded-3xl shadow-2xl p-6 overflow-hidden">
+        
+        <!-- Header -->
+        <div class="text-center mb-6">
+            <h1 class="text-3xl font-extrabold text-indigo-600">Bingo Master</h1>
+            <p class="text-gray-500 text-sm mt-1">互動式英文單字賓果</p>
+        </div>
+
+        <!-- 角色切換 (僅用於演示或首頁) -->
+        <div id="role-selector" class="flex flex-col gap-4">
+            <button onclick="showTeacherMode()" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-4 rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2">
+                <span>👨‍🏫 我是老師 (建立題庫)</span>
+            </button>
+            <div id="student-entry-notice" class="hidden text-center text-gray-500 py-4 border-2 border-dashed border-gray-200 rounded-2xl">
+                學生請直接掃描老師提供的 QR Code 加入
+            </div>
+        </div>
+
+        <!-- 老師端介面 -->
+        <div id="teacher-view" class="hidden space-y-6">
+            <div>
+                <label class="block text-sm font-bold text-gray-700 mb-2">輸入 25 個英文單字 (用逗號或換行分隔)</label>
+                <textarea id="word-input" rows="6" class="w-full p-4 border-2 border-gray-100 rounded-2xl focus:border-indigo-400 focus:ring-0 outline-none text-sm" placeholder="apple, banana, cherry..."></textarea>
+                <div id="word-count" class="text-right text-xs mt-1 font-semibold text-gray-400">目前單字量: 0/25</div>
+            </div>
+            
+            <button onclick="publishRoom()" id="btn-publish" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-4 rounded-2xl shadow-lg transition-all">
+                建立賓果遊戲 & 生成 QR Code
+            </button>
+
+            <div id="qr-container" class="hidden flex flex-col items-center bg-gray-50 p-6 rounded-3xl border-2 border-gray-100">
+                <div id="qrcode" class="mb-4 bg-white p-2 border-4 border-white shadow-sm"></div>
+                <p class="text-xs text-gray-400 mb-2">分享下方連結或 QR Code 給學生</p>
+                <input id="share-url" readonly class="text-xs w-full p-2 bg-white border rounded text-center text-gray-600 mb-4 cursor-pointer" onclick="copyLink()">
+                <div class="flex gap-4 w-full">
+                    <button onclick="showTeacherMode()" class="flex-1 text-indigo-500 bg-indigo-50 py-2 rounded-xl text-sm font-semibold hover:bg-indigo-100 transition-all">修改題庫</button>
+                    <button onclick="testStudentMode()" class="flex-1 bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 rounded-xl text-sm shadow-md transition-all">💻 模擬學生畫面</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 學生端介面 -->
+        <div id="student-view" class="hidden space-y-6">
+            <div id="game-status" class="flex justify-between items-center bg-indigo-50 p-4 rounded-2xl">
+                <div class="text-indigo-800 font-bold">已連線: <span id="line-count">0</span> 條</div>
+                <div id="version-warning" class="hidden text-red-500 text-xs font-bold animate-pulse">題庫已更新，請重新掃描</div>
+            </div>
+
+            <div class="bingo-grid" id="bingo-board">
+                <!-- 由 JS 動態生成 25 格 -->
+            </div>
+
+            <div class="grid grid-cols-3 gap-3">
+                <button id="btn-random" onclick="randomizeBoard()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-3 rounded-xl transition-all">
+                    Random
+                </button>
+                <button id="btn-start" onclick="startGame()" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 rounded-xl shadow-md transition-all">
+                    Start
+                </button>
+                <button id="btn-reset" onclick="resetGame()" class="bg-red-400 hover:bg-red-500 text-white font-bold py-3 rounded-xl transition-all">
+                    Reset
+                </button>
+            </div>
+            
+            <div id="bingo-message" class="hidden text-center text-2xl font-black text-amber-500 animate-bounce">
+                BINGO! 🎉
+            </div>
+        </div>
+
+        <!-- 錯誤提示 -->
+        <div id="error-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div class="bg-white p-6 rounded-3xl max-w-sm w-full shadow-2xl text-center">
+                <div class="text-4xl mb-2">⚠️</div>
+                <p id="error-text" class="text-gray-700 font-bold mb-4"></p>
+                <button onclick="closeError()" class="w-full bg-indigo-500 text-white py-2 rounded-xl">確定</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase 初始化
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'bingo-game-demo';
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+
+        // 全域變數
+        let currentRoomId = null;
+        let currentVersion = null;
+        let originalWords = [];
+        let gridWords = [];
+        let marked = Array(25).fill(false);
+        let gameActive = false;
+        let pressTimer = null;
+
+        window.showTeacherMode = () => {
+            document.getElementById('role-selector').classList.add('hidden');
+            document.getElementById('student-view').classList.add('hidden');
+            document.getElementById('teacher-view').classList.remove('hidden');
+            
+            // 如果從 QRCode 畫面返回修改，要重置顯示狀態
+            document.getElementById('qr-container').classList.add('hidden');
+            document.getElementById('teacher-view').querySelector('textarea').parentElement.classList.remove('hidden');
+            document.getElementById('btn-publish').classList.remove('hidden');
+            document.getElementById('btn-publish').disabled = false;
+            document.getElementById('btn-publish').classList.remove('opacity-50');
+        };
+
+        // 監聽單字輸入數量，即時更新顯示
+        document.getElementById('word-input').addEventListener('input', (e) => {
+            const words = e.target.value.split(/[\n,]+/).map(w => w.trim()).filter(w => w !== '');
+            const countDisplay = document.getElementById('word-count');
+            countDisplay.innerText = `目前單字量: ${words.length}/25`;
+            if (words.length !== 25) {
+                countDisplay.classList.add('text-red-500');
+            } else {
+                countDisplay.classList.remove('text-red-500');
+            }
+        });
+
+        window.publishRoom = async () => {
+            const input = document.getElementById('word-input').value;
+            const words = input.split(/[\n,]+/).map(w => w.trim()).filter(w => w !== '');
+            
+            if (words.length !== 25) {
+                showError(`請輸入剛好 25 個單字！目前有 ${words.length} 個。`);
+                return;
+            }
+
+            try {
+                document.getElementById('btn-publish').disabled = true;
+                document.getElementById('btn-publish').classList.add('opacity-50');
+                
+                // 產生隨機房號或延用目前的
+                const roomId = currentRoomId || Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
+                currentRoomId = roomId;
+                const version = Date.now().toString();
+                currentVersion = version;
+
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+                await setDoc(roomRef, {
+                    words: words,
+                    version: version,
+                    createdAt: new Date().toISOString()
+                });
+
+                const shareLink = `${window.location.origin}${window.location.pathname}?room=${roomId}&v=${version}`;
+                
+                // 顯示 QR Code 與分享連結
+                document.getElementById('teacher-view').querySelector('textarea').parentElement.classList.add('hidden');
+                document.getElementById('btn-publish').classList.add('hidden');
+                document.getElementById('qr-container').classList.remove('hidden');
+                document.getElementById('qrcode').innerHTML = "";
+                new QRCode(document.getElementById("qrcode"), {
+                    text: shareLink,
+                    width: 180,
+                    height: 180
+                });
+                document.getElementById('share-url').value = shareLink;
+            } catch (err) {
+                console.error("發布失敗詳情:", err);
+                showError("發布失敗，請稍後再試或檢查連線狀態。");
+                document.getElementById('btn-publish').disabled = false;
+                document.getElementById('btn-publish').classList.remove('opacity-50');
+            }
+        };
+
+        // 初始化驗證
+        window.onload = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                const urlParams = new URLSearchParams(window.location.search);
+                const roomId = urlParams.get('room');
+                const ver = urlParams.get('v');
+
+                if (roomId) {
+                    // 如果網址帶有 room 參數，代表是學生點擊連結進入
+                    currentRoomId = roomId;
+                    currentVersion = ver;
+                    initStudentMode(roomId, ver);
+                }
+            } catch (err) {
+                console.error("初始化登入失敗:", err);
+            }
+        };
+
+        window.copyLink = () => {
+            const copyText = document.getElementById("share-url");
+            copyText.select();
+            document.execCommand("copy");
+            alert("連結已複製到剪貼簿！");
+        };
+
+        window.testStudentMode = () => {
+            document.getElementById('teacher-view').classList.add('hidden');
+            initStudentMode(currentRoomId, currentVersion);
+        };
+
+        async function initStudentMode(roomId, ver) {
+            document.getElementById('role-selector').classList.add('hidden');
+            document.getElementById('student-view').classList.remove('hidden');
+            
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+            
+            // 即時監聽老師更改題庫
+            onSnapshot(roomRef, (snapshot) => {
+                if (!snapshot.exists()) {
+                    showError("此遊戲房間不存在。");
+                    return;
+                }
+                const data = snapshot.data();
+                originalWords = data.words;
+                
+                // 驗證邏輯：如果 URL 帶的版本與 DB 不同，代表老師更新了題庫
+                if (ver && data.version !== ver) {
+                    document.getElementById('version-warning').classList.remove('hidden');
+                    document.getElementById('btn-start').disabled = true;
+                    document.getElementById('btn-start').classList.add('opacity-50');
+                    showError("題庫已更新，請掃描老師最新的 QR Code 加入遊戲。");
+                }
+
+                // 初始化盤面
+                if (gridWords.length === 0) {
+                    gridWords = [...originalWords];
+                    renderBoard();
+                }
+            }, (error) => {
+                showError("載入遊戲失敗，請檢查網路連線。");
+            });
+        }
+
+        window.renderBoard = () => {
+            const board = document.getElementById('bingo-board');
+            board.innerHTML = "";
+            gridWords.forEach((word, index) => {
+                const cell = document.createElement('div');
+                cell.className = `bingo-cell rounded-lg bg-white border-2 border-gray-100 font-semibold shadow-sm ${marked[index] ? 'cell-marked' : ''}`;
+                cell.innerText = word;
+                
+                // 互動邏輯：長按/短按
+                cell.addEventListener('mousedown', (e) => startPress(index, e));
+                cell.addEventListener('touchstart', (e) => { e.preventDefault(); startPress(index, e); });
+                cell.addEventListener('mouseup', () => endPress());
+                cell.addEventListener('touchend', () => endPress());
+                cell.addEventListener('mouseleave', () => endPress());
+
+                board.appendChild(cell);
+            });
+            checkBingo();
+        };
+
+        function startPress(index, event) {
+            if (!gameActive) return;
+            
+            // 先設定計時器：500ms 後視為「長按」取消
+            pressTimer = setTimeout(() => {
+                cancelMark(index);
+                pressTimer = null;
+            }, 500);
+
+            // 存儲單次點擊的意圖，mouseup 時若 timer 還在就是短按
+        }
+
+        function endPress() {
+            if (pressTimer) {
+                // 如果計時器還在，代表是「短按」
+                clearTimeout(pressTimer);
+                const index = Array.from(document.querySelectorAll('.bingo-cell')).indexOf(event.target);
+                // 這裡稍微修正邏輯，讓點擊能正確對應 index
+                // 實際上要在 startPress 紀錄觸發的 index
+            }
+        }
+
+        // 修改後的點擊邏輯，更穩定
+        function handleInteraction(index) {
+            if (!gameActive) return;
+            marked[index] = true;
+            renderBoard();
+        }
+        
+        function cancelMark(index) {
+            if (!gameActive) return;
+            marked[index] = false;
+            renderBoard();
+        }
+
+        // 重新封裝 Cell 事件
+        function bindCellEvents() {
+            const cells = document.querySelectorAll('.bingo-cell');
+            cells.forEach((cell, index) => {
+                let isLongPress = false;
+                let timer;
+
+                const onStart = (e) => {
+                    if (!gameActive) return;
+                    isLongPress = false;
+                    timer = setTimeout(() => {
+                        isLongPress = true;
+                        marked[index] = false;
+                        renderBoard();
+                        bindCellEvents(); // 重新綁定
+                    }, 600);
+                };
+
+                const onEnd = (e) => {
+                    clearTimeout(timer);
+                    if (!isLongPress && gameActive) {
+                        marked[index] = true;
+                        renderBoard();
+                        bindCellEvents();
+                    }
+                };
+
+                cell.onmousedown = onStart;
+                cell.onmouseup = onEnd;
+                cell.ontouchstart = (e) => { e.preventDefault(); onStart(e); };
+                cell.ontouchend = (e) => { e.preventDefault(); onEnd(e); };
+            });
+        }
+
+        window.randomizeBoard = () => {
+            if (gameActive) return;
+            gridWords = [...originalWords].sort(() => Math.random() - 0.5);
+            marked = Array(25).fill(false);
+            renderBoard();
+            bindCellEvents();
+        };
+
+        window.startGame = () => {
+            gameActive = true;
+            document.getElementById('btn-random').classList.add('opacity-50');
+            document.getElementById('btn-start').classList.add('hidden');
+            document.getElementById('btn-reset').classList.remove('hidden');
+            bindCellEvents();
+        };
+
+        window.resetGame = () => {
+            gameActive = false;
+            marked = Array(25).fill(false);
+            document.getElementById('btn-random').classList.remove('opacity-50');
+            document.getElementById('btn-start').classList.remove('hidden');
+            document.getElementById('bingo-message').classList.add('hidden');
+            renderBoard();
+        };
+
+        function checkBingo() {
+            const winConditions = [
+                // 橫線
+                [0,1,2,3,4], [5,6,7,8,9], [10,11,12,13,14], [15,16,17,18,19], [20,21,22,23,24],
+                // 直線
+                [0,5,10,15,20], [1,6,11,16,21], [2,7,12,17,22], [3,8,13,18,23], [4,9,14,19,24],
+                // 斜線
+                [0,6,12,18,24], [4,8,12,16,20]
+            ];
+
+            let lines = 0;
+            const cells = document.querySelectorAll('.bingo-cell');
+            
+            // 清除之前的勝利樣式
+            cells.forEach(c => c.classList.remove('cell-winning'));
+
+            winConditions.forEach(condition => {
+                if (condition.every(index => marked[index])) {
+                    lines++;
+                    condition.forEach(index => cells[index].classList.add('cell-winning'));
+                }
+            });
+
+            document.getElementById('line-count').innerText = lines;
+            if (lines > 0) {
+                document.getElementById('bingo-message').classList.remove('hidden');
+            } else {
+                document.getElementById('bingo-message').classList.add('hidden');
+            }
+        }
+
+        window.showError = (msg) => {
+            document.getElementById('error-text').innerText = msg;
+            document.getElementById('error-modal').classList.remove('hidden');
+        };
+
+        window.closeError = () => {
+            document.getElementById('error-modal').classList.add('hidden');
+        };
+
+    </script>
+</body>
+</html>

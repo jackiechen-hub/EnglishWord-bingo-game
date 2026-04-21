@@ -71,10 +71,7 @@
                 <div id="qrcode" class="mb-4 bg-white p-2 border-4 border-white shadow-sm"></div>
                 <p class="text-xs text-gray-400 mb-2">分享下方連結或 QR Code 給學生</p>
                 <input id="share-url" readonly class="text-xs w-full p-2 bg-white border rounded text-center text-gray-600 mb-4 cursor-pointer" onclick="copyLink()">
-                <div class="flex gap-4 w-full">
-                    <button onclick="showTeacherMode()" class="flex-1 text-indigo-500 bg-indigo-50 py-2 rounded-xl text-sm font-semibold hover:bg-indigo-100 transition-all">修改題庫</button>
-                    <button onclick="testStudentMode()" class="flex-1 bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 rounded-xl text-sm shadow-md transition-all">💻 模擬學生畫面</button>
-                </div>
+                <button onclick="showTeacherMode()" class="text-indigo-500 text-sm font-semibold underline">修改題庫</button>
             </div>
         </div>
 
@@ -137,78 +134,6 @@
         let gameActive = false;
         let pressTimer = null;
 
-        window.showTeacherMode = () => {
-            document.getElementById('role-selector').classList.add('hidden');
-            document.getElementById('student-view').classList.add('hidden');
-            document.getElementById('teacher-view').classList.remove('hidden');
-            
-            // 如果從 QRCode 畫面返回修改，要重置顯示狀態
-            document.getElementById('qr-container').classList.add('hidden');
-            document.getElementById('teacher-view').querySelector('textarea').parentElement.classList.remove('hidden');
-            document.getElementById('btn-publish').classList.remove('hidden');
-            document.getElementById('btn-publish').disabled = false;
-            document.getElementById('btn-publish').classList.remove('opacity-50');
-        };
-
-        // 監聽單字輸入數量，即時更新顯示
-        document.getElementById('word-input').addEventListener('input', (e) => {
-            const words = e.target.value.split(/[\n,]+/).map(w => w.trim()).filter(w => w !== '');
-            const countDisplay = document.getElementById('word-count');
-            countDisplay.innerText = `目前單字量: ${words.length}/25`;
-            if (words.length !== 25) {
-                countDisplay.classList.add('text-red-500');
-            } else {
-                countDisplay.classList.remove('text-red-500');
-            }
-        });
-
-        window.publishRoom = async () => {
-            const input = document.getElementById('word-input').value;
-            const words = input.split(/[\n,]+/).map(w => w.trim()).filter(w => w !== '');
-            
-            if (words.length !== 25) {
-                showError(`請輸入剛好 25 個單字！目前有 ${words.length} 個。`);
-                return;
-            }
-
-            try {
-                document.getElementById('btn-publish').disabled = true;
-                document.getElementById('btn-publish').classList.add('opacity-50');
-                
-                // 產生隨機房號或延用目前的
-                const roomId = currentRoomId || Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
-                currentRoomId = roomId;
-                const version = Date.now().toString();
-                currentVersion = version;
-
-                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
-                await setDoc(roomRef, {
-                    words: words,
-                    version: version,
-                    createdAt: new Date().toISOString()
-                });
-
-                const shareLink = `${window.location.origin}${window.location.pathname}?room=${roomId}&v=${version}`;
-                
-                // 顯示 QR Code 與分享連結
-                document.getElementById('teacher-view').querySelector('textarea').parentElement.classList.add('hidden');
-                document.getElementById('btn-publish').classList.add('hidden');
-                document.getElementById('qr-container').classList.remove('hidden');
-                document.getElementById('qrcode').innerHTML = "";
-                new QRCode(document.getElementById("qrcode"), {
-                    text: shareLink,
-                    width: 180,
-                    height: 180
-                });
-                document.getElementById('share-url').value = shareLink;
-            } catch (err) {
-                console.error("發布失敗詳情:", err);
-                showError("發布失敗，請稍後再試或檢查連線狀態。");
-                document.getElementById('btn-publish').disabled = false;
-                document.getElementById('btn-publish').classList.remove('opacity-50');
-            }
-        };
-
         // 初始化驗證
         window.onload = async () => {
             try {
@@ -222,13 +147,75 @@
                 const ver = urlParams.get('v');
 
                 if (roomId) {
-                    // 如果網址帶有 room 參數，代表是學生點擊連結進入
                     currentRoomId = roomId;
-                    currentVersion = ver;
                     initStudentMode(roomId, ver);
+                } else {
+                    document.getElementById('student-entry-notice').classList.remove('hidden');
                 }
             } catch (err) {
-                console.error("初始化登入失敗:", err);
+                console.error(err);
+            }
+        };
+
+        
+        window.showTeacherMode = () => {
+            document.getElementById('role-selector').classList.add('hidden');
+            document.getElementById('teacher-view').classList.remove('hidden');
+            document.getElementById('qr-container').classList.add('hidden');
+        };
+
+        // 監聽字數
+        document.getElementById('word-input').addEventListener('input', (e) => {
+            const words = parseWords(e.target.value);
+            const countDisplay = document.getElementById('word-count');
+            countDisplay.innerText = `目前單字量: ${words.length}/25`;
+            countDisplay.className = words.length === 25 ? "text-right text-xs mt-1 font-semibold text-green-500" : "text-right text-xs mt-1 font-semibold text-gray-400";
+        });
+
+        function parseWords(text) {
+            return text.split(/[,|\n]/).map(w => w.trim()).filter(w => w.length > 0);
+        }
+
+        window.publishRoom = async () => {
+            if (!auth.currentUser) {
+                showError("尚未完成系統連線，請稍候片刻再重試。");
+                return;
+            }
+
+            const words = parseWords(document.getElementById('word-input').value);
+            if (words.length < 25) {
+                showError("請輸入至少 25 個單字！目前只有 " + words.length + " 個。");
+                return;
+            }
+
+            const roomId = Math.random().toString(36).substring(2, 10);
+            const version = Date.now().toString();
+            
+            try {
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', roomId);
+                await setDoc(roomRef, {
+                    words: words.slice(0, 25),
+                    version: version,
+                    createdAt: new Date().toISOString()
+                });
+
+                currentRoomId = roomId;
+                const shareLink = `${window.location.origin}${window.location.pathname}?room=${roomId}&v=${version}`;
+                
+                // 顯示 QR Code
+                document.getElementById('teacher-view').querySelector('textarea').parentElement.classList.add('hidden');
+                document.getElementById('btn-publish').classList.add('hidden');
+                document.getElementById('qr-container').classList.remove('hidden');
+                document.getElementById('qrcode').innerHTML = "";
+                new QRCode(document.getElementById("qrcode"), {
+                    text: shareLink,
+                    width: 180,
+                    height: 180
+                });
+                document.getElementById('share-url').value = shareLink;
+            } catch (err) {
+                console.error("發布失敗詳情:", err);
+                showError("發布失敗，請稍後再試。");
             }
         };
 
@@ -239,10 +226,6 @@
             alert("連結已複製到剪貼簿！");
         };
 
-        window.testStudentMode = () => {
-            document.getElementById('teacher-view').classList.add('hidden');
-            initStudentMode(currentRoomId, currentVersion);
-        };
 
         async function initStudentMode(roomId, ver) {
             document.getElementById('role-selector').classList.add('hidden');
